@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f2ec">
+    <title>Home Photo Vault</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/">Home Photo Vault</a>
+      <span id="connection" class="connection">Connecting…</span>
+    </header>
+    <main>
+      <section class="intro">
+        <p class="eyebrow">YOUR PERSONAL LIBRARY</p>
+        <h1>Memories, kept close.</h1>
+        <p class="lede">A photo library stored on your Mac, available on your home network.</p>
+      </section>
+
+      <section class="access-panel" aria-labelledby="access-heading">
+        <div>
+          <h2 id="access-heading">Connect to your library</h2>
+          <p>Enter the access token from the Mac’s PhotoVault folder.</p>
+        </div>
+        <form id="token-form">
+          <label class="sr-only" for="token">Access token</label>
+          <input id="token" name="token" type="password" autocomplete="current-password" placeholder="Access token" required>
+          <button type="submit">Connect</button>
+        </form>
+        <p id="access-message" class="message" role="status"></p>
+      </section>
+
+      <section id="highlights-section" class="highlights section" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">A LITTLE TIME TRAVEL</p>
+            <h2 id="highlights-title">On this day</h2>
+          </div>
+          <button id="today-button" class="quiet-button" type="button">Today</button>
+        </div>
+        <div id="highlights-grid" class="photo-grid"></div>
+      </section>
+
+      <section id="upload-section" class="upload section" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">ADD TO YOUR LIBRARY</p>
+            <h2>Upload from this device</h2>
+          </div>
+        </div>
+        <form id="upload-form" class="upload-form">
+          <label class="file-picker">
+            <span>Choose photos or videos</span>
+            <input id="files" type="file" accept="image/*,video/*" multiple required>
+          </label>
+          <label class="date-field">
+            <span>Date taken</span>
+            <input id="taken-at" type="datetime-local" required>
+          </label>
+          <button type="submit">Back up selected</button>
+        </form>
+        <p id="upload-message" class="message" role="status"></p>
+      </section>
+
+      <section id="library-section" class="section" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">THE COLLECTION</p>
+            <h2>Your photos</h2>
+          </div>
+          <button id="refresh-button" class="quiet-button" type="button">Refresh</button>
+        </div>
+        <div id="library-grid" class="photo-grid"></div>
+      </section>
+      <p id="empty-state" class="empty-state" hidden>No photos yet. Back up your first photo to get started.</p>
+    </main>
+    <footer>Original files stay on your Mac. This early version does not delete anything from your phone.</footer>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
