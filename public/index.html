@@ -32,6 +32,53 @@
         <p id="access-message" class="message" role="status"></p>
       </section>
 
+      <section id="license-section" class="access-panel license-panel" hidden>
+        <div>
+          <p class="eyebrow">DEVICE LICENSE</p>
+          <h2>Activate this Mac</h2>
+          <p id="license-status" role="status">Sign in with your email to activate a device seat.</p>
+        </div>
+        <div class="license-actions">
+          <form id="license-email-form">
+            <label class="sr-only" for="license-email">Email address</label>
+            <input id="license-email" type="email" autocomplete="email" placeholder="you@example.com" required>
+            <button type="submit">Email me a code</button>
+          </form>
+          <form id="license-code-form" hidden>
+            <label class="sr-only" for="license-code">Verification code</label>
+            <input id="license-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" required>
+            <button type="submit">Verify and activate</button>
+          </form>
+          <p id="license-message" class="message" role="status"></p>
+        </div>
+        <div id="license-account" class="license-account" hidden>
+          <p id="license-seats" class="section-copy"></p>
+          <div class="license-account-actions">
+            <button id="activate-license-button" type="button">Check purchase and activate this Mac</button>
+            <button id="buy-seat-button" class="quiet-button" type="button">Buy a device seat</button>
+          </div>
+          <div id="license-devices" class="device-list"></div>
+        </div>
+      </section>
+
+      <section id="folders-section" class="section" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">KEEP YOUR EXISTING FILES</p>
+            <h2>Folders on this Mac</h2>
+          </div>
+        </div>
+        <p class="section-copy">Add a folder path such as ~/Pictures/Family. The server scans subfolders and watches for changes. Originals stay where they are; removing a folder or source file only removes its library entries.</p>
+        <form id="folder-form" class="folder-form">
+          <label class="sr-only" for="folder-path">Folder path on this Mac</label>
+          <input id="folder-path" name="path" type="text" autocomplete="off" placeholder="~/Pictures/Family" required>
+          <button id="select-folder-button" class="quiet-button" type="button">Browse on Mac</button>
+          <button type="submit">Add folder</button>
+        </form>
+        <p id="folder-message" class="message" role="status"></p>
+        <div id="folder-list" class="folder-list"></div>
+      </section>
+
       <section id="highlights-section" class="highlights section" hidden>
         <div class="section-heading">
           <div>

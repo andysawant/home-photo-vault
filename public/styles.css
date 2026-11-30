@@ -129,6 +129,32 @@ button:hover { background: #4a5146; }
 .access-panel input { flex: 1; }
 .access-panel .message { grid-column: 2; }
 
+.license-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.license-actions form { display: flex; }
+.license-actions input { flex: 1; }
+.license-account { grid-column: 1 / -1; }
+.license-account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.device-list { display: grid; gap: 8px; margin-top: 12px; }
+
+.device-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: #f5f2ec;
+  border: 1px solid #d5d0c7;
+  border-radius: 7px;
+  color: #6f6b64;
+  font-size: 12px;
+}
+
+.license-panel .message { grid-column: auto; }
+
 .message {
   min-height: 18px;
   margin: 0;
@@ -137,6 +163,50 @@ button:hover { background: #4a5146; }
 }
 
 .section { padding-top: 64px; }
+
+.section-copy {
+  max-width: 760px;
+  margin-bottom: 16px;
+  color: #6f6b64;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.folder-form {
+  display: flex;
+  max-width: 720px;
+  gap: 8px;
+}
+
+.folder-form input { flex: 1; }
+.folder-list { display: grid; gap: 10px; margin-top: 16px; }
+
+.folder-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px;
+  background: #eae6de;
+  border-radius: 9px;
+}
+
+.folder-details {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.folder-details strong {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-details span { color: #6f6b64; }
+.folder-actions { display: flex; flex: 0 0 auto; gap: 6px; }
 
 .section-heading {
   display: flex;
@@ -250,7 +320,11 @@ footer {
 @media (max-width: 680px) {
   .access-panel { grid-template-columns: 1fr; }
   .access-panel .message { grid-column: auto; }
+  .license-account { grid-column: auto; }
+  .device-item { align-items: flex-start; flex-direction: column; }
   .section { padding-top: 48px; }
+  .folder-item { align-items: flex-start; flex-direction: column; }
+  .folder-actions { width: 100%; }
   .photo-grid { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 10px; }
   .photo-card img, .photo-card video { height: 170px; }
   .date-field, .date-field input { width: 100%; }

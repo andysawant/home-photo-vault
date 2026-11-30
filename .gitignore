@@ -4,8 +4,13 @@ node_modules/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+*.pem
 access-token.txt
+machine-id
+license-state.json
+email-code-secret
 /PhotoVault/
+license-service/data/
 ios/PhotoVault/build/
 ios/PhotoVault/DerivedData/
 *.xcuserstate

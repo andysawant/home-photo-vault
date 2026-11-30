@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { access, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -8,10 +8,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pipeline, Transform } from "node:stream";
 import { promisify } from "node:util";
+import { execFile } from "node:child_process";
+import { FolderError, FolderLibrary } from "./folder-library.mjs";
+import { createLicenseClient, LicenseClientError } from "./license-client.mjs";
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require("node:sqlite");
 const pipelineAsync = promisify(pipeline);
+const execFileAsync = promisify(execFile);
 
 const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set([
@@ -62,6 +66,10 @@ function hasValidToken(req, token) {
   return candidate.length === expected.length && timingSafeEqual(candidate, expected);
 }
 
+function isLoopbackAddress(address) {
+  return ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address);
+}
+
 async function loadOrCreateToken(tokenPath, providedToken) {
   if (providedToken) return providedToken;
   try {
@@ -85,17 +93,51 @@ function photoDto(row) {
   };
 }
 
-export async function createVault({ dataDir = path.join(homedir(), "Pictures", "PhotoVault"), token: providedToken } = {}) {
+async function readJsonBody(req, maxBytes = 16 * 1024) {
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    if (bytes > maxBytes) {
+      req.resume();
+      throw new FolderError("Request body is too large.");
+    }
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new FolderError("Request body must be valid JSON.");
+  }
+}
+
+export async function createVault({
+  dataDir = path.join(homedir(), "Pictures", "PhotoVault"),
+  token: providedToken,
+  licensing = {},
+} = {}) {
   const originalsDir = path.join(dataDir, "originals");
   const tempDir = path.join(dataDir, "incoming");
   const tokenPath = path.join(dataDir, "access-token.txt");
   await mkdir(originalsDir, { recursive: true, mode: 0o700 });
   await mkdir(tempDir, { recursive: true, mode: 0o700 });
   const token = await loadOrCreateToken(tokenPath, providedToken);
+  const licenseRequired = licensing.required
+    ?? (process.env.PHOTO_VAULT_LICENSE_REQUIRED === undefined
+      ? process.env.NODE_ENV === "production"
+      : process.env.PHOTO_VAULT_LICENSE_REQUIRED === "true");
+  const licenseClient = await createLicenseClient({
+    dataDir,
+    required: licenseRequired,
+    serviceUrl: licensing.serviceUrl ?? process.env.PHOTO_VAULT_LICENSE_SERVICE_URL,
+    publicKey: licensing.publicKey ?? process.env.PHOTO_VAULT_LICENSE_PUBLIC_KEY,
+    machineId: licensing.machineId,
+  });
 
   const db = new DatabaseSync(path.join(dataDir, "library.sqlite"));
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS photos (
       id TEXT PRIMARY KEY,
       filename TEXT NOT NULL,
@@ -107,7 +149,26 @@ export async function createVault({ dataDir = path.join(homedir(), "Pictures", "
       storage_name TEXT NOT NULL UNIQUE
     );
     CREATE INDEX IF NOT EXISTS photos_taken_at_idx ON photos(taken_at DESC);
+    CREATE TABLE IF NOT EXISTS watched_folders (
+      id TEXT PRIMARY KEY,
+      path TEXT NOT NULL UNIQUE,
+      added_at TEXT NOT NULL,
+      scan_status TEXT NOT NULL DEFAULT 'starting',
+      last_scanned_at TEXT,
+      last_error TEXT
+    );
+    CREATE TABLE IF NOT EXISTS photo_sources (
+      source_path TEXT PRIMARY KEY,
+      folder_id TEXT NOT NULL REFERENCES watched_folders(id) ON DELETE CASCADE,
+      photo_id TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+      file_size INTEGER NOT NULL,
+      mtime_ms REAL NOT NULL,
+      last_seen_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS photo_sources_photo_id_idx ON photo_sources(photo_id);
   `);
+  const folderLibrary = new FolderLibrary({ db, originalsDir });
+  await folderLibrary.start();
 
   const server = createServer(async (req, res) => {
     try {
@@ -138,11 +199,121 @@ export async function createVault({ dataDir = path.join(homedir(), "Pictures", "
         return json(res, 401, { error: "Unauthorized" });
       }
 
+      if (req.method === "GET" && url.pathname === "/api/license/status") {
+        return json(res, 200, licenseClient.status());
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/license/request-code") {
+        if (!licenseClient.required) return json(res, 409, { error: "Licensing is disabled in this server mode." });
+        const body = await readJsonBody(req);
+        return json(res, 200, await licenseClient.requestCode(body?.email));
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/license/verify-code") {
+        if (!licenseClient.required) return json(res, 409, { error: "Licensing is disabled in this server mode." });
+        const body = await readJsonBody(req);
+        return json(res, 200, await licenseClient.verifyEmail(body?.email, body?.code));
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/license/activate") {
+        if (!licenseClient.required) return json(res, 409, { error: "Licensing is disabled in this server mode." });
+        req.resume();
+        return json(res, 200, await licenseClient.activate());
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/license/transfer") {
+        if (!licenseClient.required) return json(res, 409, { error: "Licensing is disabled in this server mode." });
+        const body = await readJsonBody(req);
+        return json(res, 200, await licenseClient.transfer(body?.fromDeviceId));
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/license/checkout") {
+        if (!licenseClient.required) return json(res, 409, { error: "Licensing is disabled in this server mode." });
+        return json(res, 200, await licenseClient.checkout());
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/license/account") {
+        if (!licenseClient.required) return json(res, 409, { error: "Licensing is disabled in this server mode." });
+        return json(res, 200, await licenseClient.account());
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/license/refresh") {
+        if (!licenseClient.required) return json(res, 409, { error: "Licensing is disabled in this server mode." });
+        return json(res, 200, await licenseClient.refresh());
+      }
+
+      if (licenseClient.required && !licenseClient.isAllowed()) {
+        return json(res, 402, { error: licenseClient.status().message, code: "license_required" });
+      }
+
       if (req.method === "GET" && url.pathname === "/api/photos") {
         const requestedLimit = Number(url.searchParams.get("limit") ?? 60);
         const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 200) : 60;
         const rows = db.prepare("SELECT * FROM photos ORDER BY taken_at DESC, uploaded_at DESC LIMIT ?").all(limit);
         return json(res, 200, { photos: rows.map(photoDto) });
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/folders") {
+        return json(res, 200, { folders: folderLibrary.listFolders() });
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/folders/select") {
+        req.resume();
+        if (process.platform !== "darwin") {
+          return json(res, 501, { error: "The native folder picker is available only on macOS." });
+        }
+        if (!isLoopbackAddress(req.socket.remoteAddress)) {
+          return json(res, 403, { error: "Open the library on the Mac to use its folder picker." });
+        }
+        try {
+          const result = await execFileAsync("/usr/bin/osascript", [
+            "-e",
+            'POSIX path of (choose folder with prompt "Choose a photo folder")',
+          ], { encoding: "utf8", timeout: 120_000 });
+          return json(res, 200, { path: result.stdout.trim() });
+        } catch (error) {
+          if (error.code === 1) return json(res, 400, { error: "Folder selection was cancelled." });
+          throw error;
+        }
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/folders") {
+        let body;
+        try {
+          body = await readJsonBody(req);
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new FolderError("Request body must be an object.");
+          }
+          const folder = await folderLibrary.addFolder(body.path);
+          return json(res, 202, { folder });
+        } catch (error) {
+          if (error instanceof FolderError) return json(res, 400, { error: error.message });
+          throw error;
+        }
+      }
+
+      const folderMatch = url.pathname.match(/^\/api\/folders\/([0-9a-f-]{36})$/i);
+      if (folderMatch && req.method === "DELETE") {
+        const removed = await folderLibrary.removeFolder(folderMatch[1]);
+        return removed
+          ? json(res, 200, { removed: true })
+          : json(res, 404, { error: "Folder not found" });
+      }
+
+      const rescanMatch = url.pathname.match(/^\/api\/folders\/([0-9a-f-]{36})\/rescan$/i);
+      if (rescanMatch && req.method === "POST") {
+        if (!folderLibrary.listFolders().some((folder) => folder.id === rescanMatch[1])) {
+          return json(res, 404, { error: "Folder not found" });
+        }
+        try {
+          folderLibrary.rescanFolder(rescanMatch[1]).catch((error) => {
+            console.error("Folder rescan failed:", error);
+          });
+          return json(res, 202, { scanning: true });
+        } catch (error) {
+          if (error instanceof FolderError) return json(res, 404, { error: error.message });
+          throw error;
+        }
       }
 
       if (req.method === "GET" && url.pathname === "/api/highlights") {
@@ -161,15 +332,34 @@ export async function createVault({ dataDir = path.join(homedir(), "Pictures", "
       if (mediaMatch) {
         const row = db.prepare("SELECT * FROM photos WHERE id = ?").get(mediaMatch[1]);
         if (!row) return json(res, 404, { error: "Photo not found" });
-        const filePath = path.join(originalsDir, row.storage_name);
-        await access(filePath);
+        const source = db.prepare(
+          "SELECT source_path FROM photo_sources WHERE photo_id = ? ORDER BY source_path LIMIT 1",
+        ).get(row.id);
+        let filePath = source?.source_path ?? path.join(originalsDir, row.storage_name);
+        let fileInfo;
+        try {
+          fileInfo = await stat(filePath);
+        } catch (error) {
+          if (error.code === "ENOENT" && source && !row.storage_name.startsWith("external-")) {
+            filePath = path.join(originalsDir, row.storage_name);
+            fileInfo = await stat(filePath).catch((fallbackError) => {
+              if (fallbackError.code === "ENOENT") return null;
+              throw fallbackError;
+            });
+            if (!fileInfo) return json(res, 404, { error: "Photo source is unavailable" });
+          } else if (error.code === "ENOENT") {
+            return json(res, 404, { error: "Photo source is unavailable" });
+          }
+          else throw error;
+        }
+        if (!fileInfo.isFile()) return json(res, 404, { error: "Photo source is unavailable" });
         res.writeHead(200, {
           "Cache-Control": "private, max-age=3600",
-          "Content-Length": row.bytes,
+          "Content-Length": fileInfo.size,
           "Content-Type": row.media_type,
           "X-Content-Type-Options": "nosniff",
         });
-        createReadStream(filePath).pipe(res);
+        await pipelineAsync(createReadStream(filePath), res);
         return;
       }
 
@@ -265,6 +455,10 @@ export async function createVault({ dataDir = path.join(homedir(), "Pictures", "
 
       return json(res, 404, { error: "Not found" });
     } catch (error) {
+      if (error instanceof FolderError) return json(res, 400, { error: error.message });
+      if (error instanceof LicenseClientError) {
+        return json(res, error.status, { error: error.message, ...error.details });
+      }
       console.error("Request failed:", error);
       if (!res.headersSent) json(res, 500, { error: "Internal server error" });
       else res.destroy(error);
@@ -275,7 +469,10 @@ export async function createVault({ dataDir = path.join(homedir(), "Pictures", "
     server,
     token,
     tokenPath,
-    close() {
+    licenseClient,
+    async close() {
+      licenseClient.close();
+      await folderLibrary.close();
       return new Promise((resolve, reject) => {
         server.close((error) => {
           db.close();
