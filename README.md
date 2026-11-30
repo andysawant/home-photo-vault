@@ -30,7 +30,16 @@ Configuration:
 - Browse the newest 100 items and view “On this day” matches from previous years.
 - Keep media on the Mac; the app never deletes files from a phone.
 
-Automatic iPhone background backup is not included in this initial version. iOS requires a native companion app and may defer background work; it cannot guarantee an upload at the exact moment Wi-Fi becomes available. The authenticated upload API is ready for that companion.
+## iPhone companion
+
+The native iOS project is in `ios/PhotoVault/PhotoVault.xcodeproj` (iOS 17+).
+
+1. Start the Mac server with `npm start`.
+2. Open the Xcode project, connect your iPhone, select it as the run destination, and run the `PhotoVault` scheme. For device installation, select your Apple development team in Signing & Capabilities if Xcode asks.
+3. In the app, enter the Mac's local network address (for example `http://192.168.1.20:8787`) and the access token from `~/Pictures/PhotoVault/access-token.txt`.
+4. Allow local network access and full Photos access. The app uploads originals over Wi-Fi only, stores the token in Keychain, and does not delete anything from the phone.
+
+The app also watches for new photos while active and schedules iOS background processing. iOS decides when background work runs; it cannot guarantee an upload immediately on arriving home. Open the app to start or resume a backup. The Mac server currently uses HTTP, so only use it on a trusted home network and do not expose or port-forward it to the internet.
 
 ## API
 

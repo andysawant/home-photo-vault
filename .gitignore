@@ -5,4 +5,7 @@ node_modules/
 *.sqlite-shm
 *.sqlite-wal
 access-token.txt
-PhotoVault/
+/PhotoVault/
+ios/PhotoVault/build/
+ios/PhotoVault/DerivedData/
+*.xcuserstate
